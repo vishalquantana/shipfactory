@@ -449,6 +449,41 @@ A rendered line can be wrong without any error: a place name read the American w
 
 **What to put on the watch list:** the product name, every place and person the tour names, local words (festival names, dishes, transport such as `TGSRTC`), and any acronym. Read these from the subtitles automatically (capitalised words and acronyms) and add the rest by hand.
 
+### 7.2 Indian names: respell them before you render
+
+English-trained voices read Indian names with English vowel rules, so `Neha` comes out "Nah-ha" instead of "Nay-ha" and `Priya` can lose its first vowel. Whisper will still transcribe the mangled clip as "Neha", so the audio check in §7.1 **cannot catch this**; the respelling has to be in the `SPOKEN` map before the first render, and a person has to listen once. Found the hard way on 3 Dec 2026: a live demo said "Nah-ha" for a week.
+
+Rules:
+- **Every Indian first name and surname in the script goes on the watch list and gets a respelling**, even when Whisper reads it back correctly. Treat the Whisper pass as a check for dropped words only, not for vowel quality.
+- **Respell with English syllables that carry the Indian vowels,** hyphenated, stress on the first syllable unless the name says otherwise: long "aa" as `aa`, "e" as `ay`, "i" as `ee`, "u" as `oo`, "o" as `o`. Keep the subtitle spelling untouched.
+- **Start from this table** (used across the Quantana showpilots; keep it in `SPOKEN`, add to it as scripts add names, and keep the same respelling for the same name in every tour):
+
+| Written | Spoken | Written | Spoken |
+|---|---|---|---|
+| Neha | `Nay-ha` | Priya | `Pree-ya` |
+| Meghana | `May-gha-na` | Swarna | `Swar-na` |
+| Vamshi | `Vum-shee` | Ramesh | `Ruh-maysh` |
+| Hema | `Hay-ma` | Bindiya | `Bin-dee-ya` |
+| Jyothi | `Jyo-thee` | Karthik | `Kaar-thik` |
+| Sabila | `Sa-bee-la` | Tejasvi | `Tay-jus-vee` |
+| Ananya | `Uh-nun-ya` | Kavya | `Kaav-ya` |
+| Aarav | `Aa-ruv` | Rohan | `Ro-hun` |
+| Rohit | `Ro-hit` | Meera | `Mee-ra` |
+| Asha | `Aa-sha` | Aditi | `Uh-dee-thee` |
+| Meena | `Mee-na` | Rahul | `Raa-hul` |
+| Deepa | `Dee-pa` | Lakshmi | `Luk-shmee` |
+| Suresh | `Soo-raysh` | Ravi | `Ruh-vee` |
+| Pooja | `Poo-ja` | Nikhil | `Nik-hil` |
+| Sneha | `Snay-ha` | Divya | `Div-ya` |
+| Vikram | `Vik-rum` | Arjun | `Ur-jun` |
+| Iyer | `Eye-yer` | Rao | `Raow` |
+| Maya | `Maa-ya` | Kaviya | `Kaa-vi-ya` |
+
+- **Pocket TTS (voice Q) and Kokoro need the same table,** but roll-to-roll variance differs: Pocket is stochastic, so re-roll a clip that sounds off rather than changing the respelling first; Kokoro is deterministic, so change the respelling.
+- **Try the respelling in the real sentence** (§7.1): a name at the start of a sentence often needs a different form from the same name mid-sentence.
+- **Honorifics and place names follow the same rule:** `Amma` → `Um-ma`, `Hyderabad` → `Hy-der-a-baad`, `Bengaluru` → `Ben-ga-loo-roo`.
+- **Record the choice:** keep the table in the repo (`SPOKEN` map or `pronunciation.md`) so a re-render a month later doesn't regress, and note any name you decided to leave as written in `ACCEPTED` with the reason.
+
 **What Whisper can't tell you:** a correct transcript doesn't mean the right accent or stress. Whisper often corrects a mispronounced but well-known name back to its usual spelling. For names that matter, also check that the clip isn't unusually long or short for its word count (more than about 25% off the voice's normal pace), and listen to those lines yourself.
 
 **Pick the voice for the audience before you tune the words.** A respelling that fixes one voice can break another, so choose the voice first, then run the loop. Kokoro has regional voices. For an Indian audience use `hf_alpha` (Indian female) with `--lang_code b`. In a Nov 2026 test, its Hindi mode (`h`) truncated long English lines and switched language mid-sentence. Re-check this with your own script before you rely on it. Store the voice and language in the generator, and include both in the cache hash.
