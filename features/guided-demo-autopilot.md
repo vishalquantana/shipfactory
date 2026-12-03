@@ -580,6 +580,16 @@ Both tours run in all cases (`TOUR=lifecycle`).
 22. **Start on the big picture, then the people.** A persona screen as the opening feels confusing; the overview first feels impressive (§4.5).
 23. **A chapter-based end card can cover a spoken line.** Trigger the end card on the last step, not on the Finale chapter.
 24. **Local TTS fails quietly on names.** Scan for unknown words and transcribe the audio back (§7).
+25. **Load the audio manifest before step 1.** On the first run the manifest was fetched lazily, step 1 found no entry, and the first line fell back to browser speech or silence. Fetch it at boot (`ensureManifest()`), and have `start()` await it before the first step.
+26. **The muted unlock play must not pause a real clip.** iOS needs a play inside the click, so we play a silent or first clip muted. Its promise resolved *after* the real first line had taken the element and paused it. Undo only your own unlock: compare the generation counter and `src` before pausing, and unmute either way.
+27. **The Play button can sit under something.** A "by Quantana" credit overlapped the Play button on one showpilot; the click landed on the credit. A forced click in a test hides this. Click like a person (no `force`), and keep credits out of the hero's tap area.
+28. **Short sentence-initial words are fragile in some voices.** "So bid teams…" came out "big teams", even respelled "bidd". Reword so the word sits mid-sentence ("That way, bid teams…"). Also check acronyms ("AI" as "I", "APIs" as "APs": spell them "A. I.", "A. P. I.s").
+29. **Indian first names are mispronounced systematically** (a viewer heard "Nah-ha" for Neha). Respell from the table in §7.2 for every Indian-audience tour, and transcribe back; the transcriber will spell names the usual way, so it can't confirm the sound: spot-check by ear.
+30. **Lovable (design-tool) mocks are not product truth.** Mocks show screens the product doesn't have. Read the real code, mirror what it does, and take only palette and polish from the mock. If no real repo exists, say so.
+31. **Menu buttons look like Play to a monitor.** A top-bar "Tours" menu matches "play" and "watch". Rank anything with `aria-haspopup`, `aria-expanded` or inside `nav`/`header` last (§16.7).
+32. **Hub pages need click-through.** A host that opens on a hub page has a "Watch the tour" button that only navigates. A health check must re-rank candidates after each click and follow it to the real player, or it reports a false failure.
+33. **A credit or dock can overlap Play at one viewport only.** The 1280 px layout broke where 390 and 1440 were fine. Test Play and the first-step target at 390, 768, 1280 and 1440, with a real click.
+34. **Re-rolling a stochastic voice is not a fix; respelling is.** A sampling voice reads the same line differently on each run. Re-rendering "until clean" works once and regresses on the next render. Respell the spoken text so a clean read is the likely one, then re-render at most two or three times, and record the winning spelling in the shared pronunciation file.
 
 ---
 
@@ -1649,6 +1659,33 @@ thumbnails for affected chapters, update chapter prepare() if the state flow cha
 for both tours. Don't rename step ids unless the step's meaning changed (ids are audio filenames).
 ```
 
+### Prompt 10 · Publish, track and health-check (run after the tour is built and narrated)
+```
+Publish the showpilot per docs/features/guided-demo-autopilot.md §16. Work through these in order and
+stop at the first failure:
+1. Hosting: its own Worker with static assets on <name>.<our-domain>; use a route (not custom_domain)
+   if the zone is at its custom-domain cap; confirm the name returns 522 before deploying. Noindex on all
+   three layers (X-Robots-Tag header, robots.txt Disallow with the preview-bot allow-list, meta tag on
+   every page including /flow/). A 1200x630 og.png and og:/twitter: tags on every page.
+2. Repo: a new private <project>-showpilot repo (never the product repo); add the standing collaborators
+   with push access; no secrets committed.
+3. Tracker: add the t.js tag with data-sp="<catalog id>" before </body> on the tour page and /flow/.
+   Confirm the embed shim (§16.5) is appended to the engine and the showpilot:step/finish events fire.
+4. Live-URL QA with Playwright at 1440x900 and 390x844 (§16.6): Play starts sound; audio at step 1 and
+   after an arrow-key jump; the tour completes; every highlight sits on its target (look at the
+   screenshots); no console errors; no horizontal scroll at 390 px on the landing page, in the tour and
+   on /flow/; noindex header; tracker tag; og.png 200. Also test Play at 768 and 1280 with a real click.
+5. Voice: Indian audience = the Indian-English voice, otherwise Kokoro af_heart; rendered serially under
+   the shared lock. Run the listen-through pass (transcribe every clip, respell the spoken text only) and
+   the mobile-layout pass for any desktop-console step.
+6. Portal: POST the catalog entry (id, a 1-2 sentence salesperson summary, anonymised client, industry,
+   region, capabilities, length, voice, date, repo, 640 px webp thumb from step 1). Confirm 200 and that the
+   thumb loads. Note the access policy (open under 14 days, email request after) when you hand out the link.
+7. Share only the plain URL, never ?play_demo=true. Add the showpilot to the health monitor's catalog and
+   run it once: Play button found, audio <= 6 s, step 2 <= 30 s, tracker found, console clean.
+Report each check pass/fail with the evidence (URL, screenshot path, status code).
+```
+
 ---
 
 ## 15. Porting Checklist
@@ -1678,6 +1715,106 @@ for both tours. Don't rename step ids unless the step's meaning changed (ids are
 5. Any tap pauses; Resume continues on the same step, seat and page; Esc exits and returns the app to the primary persona.
 6. The subtitle dock never covers the spotlit target or its heading; the cursor never sits on the dock.
 7. (PWA) Works in airplane mode after two launches; an app update never reloads during a running tour.
+
+---
+
+## 16. Publishing and Operating a Showpilot
+
+A showpilot is a static page plus audio, so "done" means something specific: the live URL plays with sound, nobody can index it, and we find out the day it breaks. These rules come from shipping about 50 of them in one week. Each one cost a fix round.
+
+### 16.1 Hosting
+- **One Worker per showpilot** with static assets, on its own host (`<name>.example.app`). One host per client, so a client never sees another client's work.
+- **Routes, not custom domains, when the zone is near its custom-domain cap.** Ours sat at 100. Use `"routes": [{ "pattern": "<name>.example.app/*", "zone_name": "example.app" }]` plus a proxied wildcard DNS record, so a new host needs no DNS change.
+- **Check the name is free first:** `curl -s -o /dev/null -w "%{http_code}" https://<name>.example.app/` must print **522** (wildcard resolves, nothing serves it). Anything else means the name is taken. A new route takes up to 60 s to go live and answers 522 until then; don't "fix" it.
+- **Noindex on three layers**, because each one fails alone: an `X-Robots-Tag: noindex, nofollow` header on every response (Worker plus `_headers`), a `robots.txt` with `Disallow: /` that still allows the link-preview bots (WhatsApp, Slack, LinkedIn, iMessage), and `<meta name="robots" content="noindex,nofollow">` in every HTML page, including `/flow/`.
+- **Link preview:** a 1200×630 `og.png` plus `og:title/description/image(+width/height)` and `twitter:card` tags on the tour page, the landing page and `/flow/`. Verify with `curl`, not by eye.
+- **Repo:** a new private repo named `<project>-showpilot` with the real project name. Never push showpilot code into the product's own repo: it ships with the product's deploys, leaks to people who have product access but shouldn't see the demo, and a deploy from the wrong folder publishes other people's work in progress. Add the standing collaborators with push access (`gh api -X PUT repos/<org>/<repo>/collaborators/<user> -f permission=push`).
+- **Never commit secrets** (photo API keys, ingest tokens). Keep them in the keychain and read them at run time.
+
+### 16.2 The tracker tag and the portal
+- **Tracker.** Before `</body>` on the tour page and on `/flow/`: `<script src="https://<portal>/t.js" data-sp="<catalog id>" defer></script>`. It records opens, plays, completion, step drop-off, time per step and the (truncated) viewer, and it applies the access policy below. It reads the engine's `showpilot:step` / `showpilot:finish` window events (§16.5), or falls back to the dock DOM and `window.__tourStep`. Retrofitting old repos stalls on dirty working trees and repos with no remote, so make the tag part of the kit, not an afterthought.
+- **Portal ingest.** After the live QA passes, `POST /api/ingest/showpilot` with a bearer token from the keychain. The body is a catalog entry:
+  - `id` (stable, anonymised, e.g. `farm-operations-erp`), `title`, `url`, `flow_url`;
+  - `summary`: one or two sentences **written for a salesperson** ("what it shows, who it is for"), not a feature list;
+  - `client`: an anonymised descriptor ("Farm-to-kitchen food business, India"); `brand`; `industry`; `region`; `capabilities`; `length` ("18 steps, about 3.9 min"); `voice`; `date`; `repo`; `partner` (null unless built for one);
+  - `thumbnail_b64` + `thumbnail_type`: a 640 px wide webp cut from the step-1 screenshot.
+  
+  URLs must be https on the company's own host pattern. A git-defined entry with the same id or URL wins and the ingest is acknowledged as "shadowed". Re-ingesting the same id updates it, so re-ingest after every content change. Confirm a 200 and that `/thumbs/<id>.webp` loads.
+- **Access policy** (per showpilot, enforced by the portal): Open, Email request (name, email, company; unlocks at once, logged, alerted), Email code, Approved emails only, Hidden. The default follows the catalog date: **under 14 days Open, 14 days or older Email request.** So a showpilot you hand to a prospect a month later asks them for an email once. Say so when you share the link. The on-site gate is client-side (a deterrent, not security); the portal routes are the enforced part.
+- **Client-safe and partner tags.** Only entries marked client-safe leave the building. A partner sees only showpilots tagged to it; untagged means internal. Partner portals can be reached by path or by `<partner>-portal` subdomain and are re-branded server-side. Entries are pulled into packs (slide collections); a pack can't be shared while any slide in it is not client-safe, and share links expire after 14 days.
+
+### 16.3 Sharing links
+- **Share the plain URL.** Never `?play_demo=true`: the browser blocks audio on auto-start, so the viewer sees a silent tour and decides it is broken. `?play_demo=true` is for our own tests and for in-app launches that already have a user click (§2.1).
+- The viewer must click "Play demo (with sound)". That click unlocks audio. A shared showpilot has **no "Tap for sound" fallback and no silent mode**; §11 lessons 3 and 4 still apply to the engine, but the product rule is: no click, no tour.
+- Give the Play button a real label ("Play demo (with sound)"). A button called "Watch the demo" works for people, but check the monitor's wording list (§16.7).
+- Quote times in the viewer's clock, not yours, when you promise "by tonight".
+
+### 16.4 Voice, rendering and the two passes
+- **Voice by audience.** Indian audiences: the cloned Indian-English voice ("Q", Pocket TTS). Everything else: Kokoro `af_heart` (US) or `bf_emma` (UK). Australian: an AU neural voice. Check that a voice exists for the region before promising it.
+- **Render serially under one shared lock.** Local TTS is heavy and the voice is stochastic, so parallel renders from several agents compete for the machine. Take a lock directory (`/tmp/<fleet>-tts.lock`) before rendering, release it in a `finally`, never steal a lock younger than 30 minutes, and never kill another job's process. A file `flock` blocked other renderers; a directory lock with a stale-age check did not.
+- **Listen-through pass.** Transcribe every clip with the strongest local model, compare to the subtitle word by word, and keep only real pronunciation errors (not "catalog/catalogue"). Respell the **spoken** text only; subtitles stay correct. Re-transcribe to confirm. In the first sweep most tours had one to three errors: acronyms ("AI" heard as "I"; "APIs" as "APs"), brand names, Indian first names (§7.2), and sentence-initial short words (lesson 28). The brand name needs one respelling per voice; record it in a shared pronunciation file so the next build starts with it.
+- **Mobile-layout pass.** A desktop-console step shrunk to 30% at 390 px is unreadable. Re-flow the console at viewport width below 820 px (sidebar to a top strip, one card per row, tables as cards, charts full width, the highlighted panel scrolled to the top at 14 px or more), keep the desktop layout untouched above 900 px, and compare 1440 px screenshots before and after. Phone-mockup steps are fine as they are.
+
+### 16.5 Embedding handshake (parent page ↔ player)
+Embed the **player URL** (the page that calls `Tour.start`, e.g. `/3d/tour/?v=manufacturing`), never a marketing page. Every message carries `ns: "showpilot"`. The engine ends with an additive shim (a few dozen lines, no dependencies); standalone viewers see no change.
+
+| Direction | type | Fields | Meaning |
+|---|---|---|---|
+| player → parent | `ready` | `n` | Player loaded; `n` = step count |
+| player → parent | `step` | `index` (0-based), `n`, `id`, `title` | A step started |
+| player → parent | `finish` | `n` | Tour completed |
+| parent → player | `hello` | | Player replies `ready`; retry until it does, the player may load late |
+| parent → player | `play` / `pause` | | Drive playback |
+| parent → player | `goto` | `index` | Jump to a step, restarting its audio |
+
+- The player accepts only messages whose `source` is `window.parent` and whose origin matches the company's own host pattern. Everything else is ignored.
+- Messages are only posted when `window.parent !== window`. Always, embedded or not, the player also fires window `CustomEvent`s `showpilot:step` and `showpilot:finish` (the tracker listens to these).
+- **Sound still needs one click inside the iframe.** The parent's click cannot unlock the child's audio, so keep the in-frame audio-gate card.
+- Hand-rolled engine? Append the shim after the final `})();` and test with a parent that logs what it receives.
+
+### 16.6 Live-URL QA checklist (run on the live URL, not localhost)
+- [ ] Click Play: **sound starts** (not just a dock).
+- [ ] **Audio at step 1**, and **audio after an arrow-key jump** (→, then ←).
+- [ ] The tour **completes** and the end card shows.
+- [ ] **Highlights sit on their targets** (screenshot every step and look at it).
+- [ ] **No console errors** across the whole run.
+- [ ] **No horizontal scroll at 390 px** on the landing page, during the tour and on `/flow/`.
+- [ ] `curl -sI` shows `X-Robots-Tag: noindex`; `robots.txt` has the allow-list; the meta tag is present.
+- [ ] The **tracker tag** is in the HTML of the tour page and of `/flow/`.
+- [ ] `og.png` returns 200 at 1200×630 and the `og:`/`twitter:` tags are present.
+- [ ] Screenshots saved to `shots/` (step 1 doubles as the portal thumbnail).
+
+### 16.7 The daily health monitor
+A scheduled job (we run it at 05:30 local, concurrency 3, nice 15) loads every catalog entry in headless Chromium at 1280×800 and checks, in order: HTTP 200 within 5 s plus the noindex header; `og.png`; `/flow/`; a Play button; **audio within 6 s of clicking Play**; **step 2 within 30 s**; the tracker tag; no console errors. Lighthouse mobile runs weekly and flags a score under 80. Results are `pass`, `FAIL`, or `recheck` (failed once, passed on retry, or the entry is not live yet). It diffs against the last report and posts only **new** failures to chat.
+
+The first run produced 20 rechecks; 6 were the monitor's own mistakes. Play-button detection rules that came out of it:
+- **Menu buttons rank last.** A top-bar "Tours" or "Play" menu has `aria-haspopup`/`aria-expanded` or sits in `nav`/`header`; it matches the word "play" and sends the monitor into a menu. Score by id (`#playDemo`) first, then "demo/guided/walkthrough/tour" wording, then generic "play/watch", and add a penalty to anything menu-like.
+- **Recognise real wording.** "Watch the demo", "Watch the tour", "Take the tour", "Start the demo", "Guided walkthrough" all count; "Pause", "Replay", "Skip", "Playground" do not.
+- **Hub landing pages need click-through.** Some hosts open on a hub whose first button ("Watch the tour") navigates to the real tour page. Re-rank candidates after each click (up to four rounds) and only fail if none starts audio.
+- **A dead first button is not a failure** if the second one works; try the candidates in rank order.
+- **Some engines have no dock counter.** Don't wait for "2 / 18"; also accept a step event, or two different audio sources, as proof that step 2 started.
+- A real failure the monitor caught that day: the Play button sat under a credit line at 1280 px (§11 lesson 27). It only counts as found if the click is a real one, so don't use a forced click for the final pass.
+
+---
+
+## 17. Narrative and Design Patterns That Worked
+
+Eight kinds of showpilot (~50 tours) settled into a few repeatable shapes. For each: what it is, where it worked (host names are the `sp-*` builds), and when **not** to use it. The shape comes from §4.5; these are the moves inside it.
+
+1. **Hero moment first.** Open on the one scene the audience came to see, then explain the machinery. `sp-catering` opens on the daily kitchen, then jumps to the feast planner (a customer builds a wedding menu from a nine-course template) as the hero; the corporate flows follow. `sp-nutriscan` opens on the scan: one family member at a shop, the camera, the verdict. *Not for* products with no single wow (an ERP back-office): there, a two-sentence problem first works better.
+2. **Two-sided tour: customer, then operator.** Walk the consumer app, then switch to the people who run it. `sp-sufalbangla`: citizen app (sign-in, outlet, basket, pickup slot, QR) → outlet staff (orders, scan at pickup) → admin console (centres, outlets, prices that cascade). `sp-tourapp`: traveller app → the tourism board's command centre fed by the same taps. `sp-nutriscan`: consumer → nutritionist portal → admin. Mark the hand-over with a **seat card** (§5.10) ("Now the outlet staff"), and say who is speaking from the second screen. *Not for* single-user tools; a fake second side adds minutes and nothing else.
+3. **As-is vs to-be swap, and before/after.** Show today's mess in the same frame the fix will occupy, then swap it live. The briefing site for a utility's data team swaps today's as-is view of the asset register for the to-be view, with a narrated "At a glance" that states the problem, the one-off clean-up, and the steady state before any detail. `sp-hai-farm`'s problem step shows phone calls and spreadsheets, and the same frame later shows the prep sheet that replaced them. *Not for* when the "before" is something the client built; call it "today's process", never "the old system".
+4. **Side-by-side views.** Put the two things that explain each other on screen together, so nobody has to remember the first. `sp-hospitality` and the phone-first builds: a phone frame beside the desktop console, with the seat card naming who holds the phone. `sp-tfg` keeps the customer chat and the supervisor's analytics console in one tour, and the same conversation reappears flagged on the console, so the two views tie together. `sp-sufalbangla` near the end: a problem board beside the architecture board, with a **proof strip** under it (tests green, deployed, sources) so the architecture claim is backed by evidence on the same screen. *Not for* narrow phones: stack them below 820 px (§16.4).
+5. **Audience variants by URL parameter, with a voice swap.** One console, two stories. The AI-OS demo (`?v=manufacturing|insurance`) shares the opening, swaps a six-step variant chapter (different data, same screens) and shares the finale; a toggle in the controls swaps the narrator between the Indian voice and an American one **and the names in the script with it** (a second clip folder, `audio/us/<id>.mp3`, built from a names table). Build the variant list in data, not in code, and let the unit test fail when any variant lacks a clip for either voice. *Not for* when the variants differ in more than a chapter: that is two showpilots.
+6. **The 3D walkthrough variant.** For an abstract product, a second tour (`/3d/tour/`) that moves through a spatial scene (a company as a building, agents as staff) rather than screens, built on the same engine and the same shim, so the web deck can embed either. Keep the console tour as the default; the 3D one is the memorable intro. *Not for* concrete operational products, where the screens are the point; and never make 3D the only path (older phones).
+7. **A named-reader briefing.** A tour written for one person, in her words. The briefing for a master-data lead opens "Hi, thanks for sending the four site extracts", quotes her own phrases back (the 50-result "Pump" search), runs her own standard through the data first (what is already 100% right), and ends on the one decision she can say yes to. The audience brief (§4.4) lists words to avoid (blame, commercials, "replaces people") and the single yes. Gate the site and keep costs and commercials off it. *Not for* a reader who will forward it to ten people unedited; use the generic version.
+8. **Finale with three value adds.** End on three things that changed, each with its own animated beat: `sp-catering` ("cutoffs enforce themselves, cost per plate is live, …"), `sp-hai-farm` (one live picture from field to outlet, prep sheets without manual maths, every loss costed), `sp-tfg` (answers in seconds, every answer cites a policy, supervisors see risk early). Three is memorable; five is a list. Speak them, animate them, then stop. *Not for* when the true value is one thing: say it once.
+9. **The `/flow/` all-screens page.** Every screen of the product in one scroll, with a styled back link to the tour. It is the sales follow-up ("here is everything we showed") and the QA artefact: screens that look wrong in `/flow/` look wrong in the tour. Build it from the same screen functions, never a copy. *Not for* tours whose value is the live interaction (a chat); there, link a transcript instead.
+10. **Embedding players in a web deck, with per-slide URLs.** The web deck gives every slide its own URL (`/s/4`), embeds the player URL in an iframe, and listens for `ready/step/finish` to show a live caption and drive `goto` (§16.5). A slide can start at a given step. Keep the iframe one click from sound. *Not for* a printout: provide a still screenshot and a link.
+11. **Style presets for consistency.** Pick one named preset per deck or tour and keep it on every screen: `xlri` (cinematic metaphor), `sufal` (warm, community), `tender` (dense, credentials), `composite` (product UI). The style guide site holds tokens and rules; without one, a fleet of 50 drifts into 50 looks. Photos from a stock library with credits, never emoji icons. *Not for* a client with its own brand: use theirs and say so in the brief.
+12. **Anonymised product names.** A showpilot made from a client's product will be shown to other prospects, so use a neutral product name ("Investment banking deal platform"), no logo, no staff names, and Quantana branding unless the deal says otherwise. Our own products keep their names. The portal `client` field gets a descriptor, not a name, and the host uses the `sp-` prefix. *Not for* when the client has said, in writing, that they may be named (then record who said it and when).
+13. **Illustrative data rules.** Use invented but plausible records: names from the right country, believable amounts, a fixed demo clock (§8). Never copy a real name, email, phone number or amount from a repo's seed data. Keep numbers consistent across steps (the total in step 5 is the sum in step 9). Don't write the word "illustrative" or "mock-up" on the screen; the data being invented is a build rule, not a disclaimer. Never put prices, investors or other clients' tools in anything a client sees.
+14. **Build from real code; Lovable only for visuals.** Read the real front-end and API code, mirror its screens, terms and flows, and use design-tool mockups only for palette and polish. Mockups routinely show features that were never built or flows in the wrong order. Where no real repo exists, say so in the notes and keep the story on what the mockups claim, no further.
 
 ---
 
