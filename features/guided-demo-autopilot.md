@@ -413,7 +413,7 @@ Use ElevenLabs (§12.9) when you want a specific paid voice. The generators writ
 **Kokoro pronunciation (check this before shipping):**
 - **Scan for unknown words.** Run the script through Kokoro's phonemiser (misaki) and list anything it can't resolve. Brand and place names are the usual problem, and an unknown word can be mispronounced or dropped with no error.
 - **Fix them in a `SPOKEN` map, not in the script.** The subtitle keeps the real spelling and only the text sent to the model changes: `Acmeline` → `Acme line`. For stress problems, use inline phonemes: `[August's](/ˈɔɡəsts/)`. Words that depend on tense need help too, such as past-tense "read" → "red".
-- **Transcribe the audio back.** Run every clip through Whisper and diff it against the script. This catches dropped words, which you'd otherwise only find by listening to the whole tour. Homophones ("border row" for "bordereau") are fine; a missing name is not.
+- **Transcribe the audio back** with the audio check in §7.1. It catches dropped and misheard words, which you'd otherwise only find by listening to the whole tour.
 - **Then listen once, start to finish.** Machines can't judge whether a word sounds right to a customer.
 - **Include the hash of the spoken text,** not the subtitle, so changing a pronunciation re-records that line.
 
@@ -426,6 +426,76 @@ Use ElevenLabs (§12.9) when you want a specific paid voice. The generators writ
 - **Key handling (ElevenLabs):** read `ELEVENLABS_API_KEY` from a git-ignored env file; never print it. Retries 3× on 5xx/429.
 - **Cost guide:** ~6,100 characters for 79 lines ≈ 7 min of audio per voice (~6.7 MB per voice at 128 kbps). Kokoro: no per-character cost, and ~2.5 MB for a 3.5-minute tour at 96 kbps mono.
 - **Watch your plan limits (ElevenLabs).** A month's characters can run out mid-project, and a renewal payment can hold up the refill for hours. A local voice means a release never waits on billing.
+
+
+### 7.1 Audio check: let the narrator hear itself
+
+A rendered line can be wrong without any error: a place name read the American way, a brand split in two, or a word dropped. Don't wait for a person to notice in the meeting. After every render, **transcribe each clip locally, compare it with the subtitle, and fix the lines that don't come back right by changing only the spoken text.** The subtitle on screen never changes.
+
+**The loop (run it until every line passes):**
+
+1. **Render** the changed lines (§12.9a).
+2. **Transcribe** each MP3 locally with Whisper (`mlx-whisper` on Apple Silicon, `faster-whisper` elsewhere). Keep it offline and free, like the voice. Pass `language="en"` (or the tour's language) so Whisper doesn't guess.
+3. **Compare** the transcript with the subtitle after normalising both: lower case, no punctuation, numbers as digits ("twenty twenty-six" and "2026" are the same). Flag a line if any word from the subtitle is missing, or if a **watch word** (brand, product, place or person name) is not heard exactly.
+4. **Find the risky words before you listen.** Run the subtitles through misaki (`G2P(trf=False, british=...)`), the phonemiser Kokoro uses. Any word it marks `❓` is unknown and will be guessed, so put it on the watch list.
+5. **Respell** each flagged word in the `SPOKEN` map using literal, sound-it-out text, the way you'd write it for a newsreader: `Chalo` → `Chalow`, `Hussain Sagar` → `Husain Saagar`, `Acmeline` → `Acme line`. Plain respelling is easier to review than phonemes. Use inline phonemes (`[Chalo](/ʧʌloʊ/)`) only when no respelling works.
+6. **Re-render only those lines.** The cache hash covers the spoken text, so they re-record automatically. Then transcribe them again.
+7. **Stop when every line passes, or after three tries on a line.** If a line still fails after three tries, reword it in the script, or accept it and record why in the `ACCEPTED` list (for example, Whisper hears "border row" for "bordereau", which sounds right when you listen).
+8. **Listen once, start to finish.** Whisper confirms what was said, not whether it sounds natural to this audience.
+
+**Try respellings in the real sentence.** The same respelling can work in one sentence and fail in another, because the voice changes stress with context. In testing, `Chuh-lo` came back as "cello" and `Chah-low` as "Jalo", while `Chalow` came back exactly right. Try three or four candidates in the real sentence and keep the first one that transcribes exactly.
+
+**Whisper spells some sounds differently.** "Hussein", "Husein" and "Hussain" sound the same, so list same-sound spellings in `HEARD_AS` rather than fighting them with respellings.
+
+**What to put on the watch list:** the product name, every place and person the tour names, local words (festival names, dishes, transport such as `TGSRTC`), and any acronym. Read these from the subtitles automatically (capitalised words and acronyms) and add the rest by hand.
+
+### 7.2 Indian names: respell them before you render
+
+English-trained voices read Indian names with English vowel rules, so `Neha` comes out "Nah-ha" instead of "Nay-ha" and `Priya` can lose its first vowel. Whisper will still transcribe the mangled clip as "Neha", so the audio check in §7.1 **cannot catch this**; the respelling has to be in the `SPOKEN` map before the first render, and a person has to listen once. Found the hard way on 3 Dec 2026: a live demo said "Nah-ha" for a week.
+
+Rules:
+- **Every Indian first name and surname in the script goes on the watch list and gets a respelling**, even when Whisper reads it back correctly. Treat the Whisper pass as a check for dropped words only, not for vowel quality.
+- **Respell with English syllables that carry the Indian vowels,** hyphenated, stress on the first syllable unless the name says otherwise: long "aa" as `aa`, "e" as `ay`, "i" as `ee`, "u" as `oo`, "o" as `o`. Keep the subtitle spelling untouched.
+- **Start from this table** (used across the Quantana showpilots; keep it in `SPOKEN`, add to it as scripts add names, and keep the same respelling for the same name in every tour):
+
+| Written | Spoken | Written | Spoken |
+|---|---|---|---|
+| Neha | `Nay-ha` | Priya | `Pree-ya` |
+| Meghana | `May-gha-na` | Swarna | `Swar-na` |
+| Vamshi | `Vum-shee` | Ramesh | `Ruh-maysh` |
+| Hema | `Hay-ma` | Bindiya | `Bin-dee-ya` |
+| Jyothi | `Jyo-thee` | Karthik | `Kaar-thik` |
+| Sabila | `Sa-bee-la` | Tejasvi | `Tay-jus-vee` |
+| Ananya | `Uh-nun-ya` | Kavya | `Kaav-ya` |
+| Aarav | `Aa-ruv` | Rohan | `Ro-hun` |
+| Rohit | `Ro-hit` | Meera | `Mee-ra` |
+| Asha | `Aa-sha` | Aditi | `Uh-dee-thee` |
+| Meena | `Mee-na` | Rahul | `Raa-hul` |
+| Deepa | `Dee-pa` | Lakshmi | `Luk-shmee` |
+| Suresh | `Soo-raysh` | Ravi | `Ruh-vee` |
+| Pooja | `Poo-ja` | Nikhil | `Nik-hil` |
+| Sneha | `Snay-ha` | Divya | `Div-ya` |
+| Vikram | `Vik-rum` | Arjun | `Ur-jun` |
+| Iyer | `Eye-yer` | Rao | `Raow` |
+| Maya | `Maa-ya` | Kaviya | `Kaa-vi-ya` |
+
+- **Pocket TTS (voice Q) and Kokoro need the same table,** but roll-to-roll variance differs: Pocket is stochastic, so re-roll a clip that sounds off rather than changing the respelling first; Kokoro is deterministic, so change the respelling.
+- **Try the respelling in the real sentence** (§7.1): a name at the start of a sentence often needs a different form from the same name mid-sentence.
+- **Honorifics and place names follow the same rule:** `Amma` → `Um-ma`, `Hyderabad` → `Hy-der-a-baad`, `Bengaluru` → `Ben-ga-loo-roo`.
+- **Record the choice:** keep the table in the repo (`SPOKEN` map or `pronunciation.md`) so a re-render a month later doesn't regress, and note any name you decided to leave as written in `ACCEPTED` with the reason.
+
+**What Whisper can't tell you:** a correct transcript doesn't mean the right accent or stress. Whisper often corrects a mispronounced but well-known name back to its usual spelling. For names that matter, also check that the clip isn't unusually long or short for its word count (more than about 25% off the voice's normal pace), and listen to those lines yourself.
+
+**Pick the voice for the audience before you tune the words.** A respelling that fixes one voice can break another, so choose the voice first, then run the loop. Kokoro has regional voices. For an Indian audience use `hf_alpha` (Indian female) with `--lang_code b`. In a Nov 2026 test, its Hindi mode (`h`) truncated long English lines and switched language mid-sentence. Re-check this with your own script before you rely on it. Store the voice and language in the generator, and include both in the cache hash.
+
+**Real example** (Chalo Telangana tour, `hf_alpha`):
+
+| Subtitle (unchanged) | First transcript | Spoken text after the fix |
+|---|---|---|
+| She opens Chalo Telangana | She opens **Charlo** Telangana | She opens **Chalow** Telangana |
+| the crowd building at Hussain Sagar | the crowd building at **Hassan** Sagar | the crowd building at **Husain Saagar** |
+
+The check script is §12.9b. Run it after every render, and before you ship.
 
 ---
 
@@ -510,6 +580,16 @@ Both tours run in all cases (`TOUR=lifecycle`).
 22. **Start on the big picture, then the people.** A persona screen as the opening feels confusing; the overview first feels impressive (§4.5).
 23. **A chapter-based end card can cover a spoken line.** Trigger the end card on the last step, not on the Finale chapter.
 24. **Local TTS fails quietly on names.** Scan for unknown words and transcribe the audio back (§7).
+25. **Load the audio manifest before step 1.** On the first run the manifest was fetched lazily, step 1 found no entry, and the first line fell back to browser speech or silence. Fetch it at boot (`ensureManifest()`), and have `start()` await it before the first step.
+26. **The muted unlock play must not pause a real clip.** iOS needs a play inside the click, so we play a silent or first clip muted. Its promise resolved *after* the real first line had taken the element and paused it. Undo only your own unlock: compare the generation counter and `src` before pausing, and unmute either way.
+27. **The Play button can sit under something.** A "by Quantana" credit overlapped the Play button on one showpilot; the click landed on the credit. A forced click in a test hides this. Click like a person (no `force`), and keep credits out of the hero's tap area.
+28. **Short sentence-initial words are fragile in some voices.** "So bid teams…" came out "big teams", even respelled "bidd". Reword so the word sits mid-sentence ("That way, bid teams…"). Also check acronyms ("AI" as "I", "APIs" as "APs": spell them "A. I.", "A. P. I.s").
+29. **Indian first names are mispronounced systematically** (a viewer heard "Nah-ha" for Neha). Respell from the table in §7.2 for every Indian-audience tour, and transcribe back; the transcriber will spell names the usual way, so it can't confirm the sound: spot-check by ear.
+30. **Lovable (design-tool) mocks are not product truth.** Mocks show screens the product doesn't have. Read the real code, mirror what it does, and take only palette and polish from the mock. If no real repo exists, say so.
+31. **Menu buttons look like Play to a monitor.** A top-bar "Tours" menu matches "play" and "watch". Rank anything with `aria-haspopup`, `aria-expanded` or inside `nav`/`header` last (§16.7).
+32. **Hub pages need click-through.** A host that opens on a hub page has a "Watch the tour" button that only navigates. A health check must re-rank candidates after each click and follow it to the real player, or it reports a false failure.
+33. **A credit or dock can overlap Play at one viewport only.** The 1280 px layout broke where 390 and 1440 were fine. Test Play and the first-step target at 390, 768, 1280 and 1440, with a real click.
+34. **Re-rolling a stochastic voice is not a fix; respelling is.** A sampling voice reads the same line differently on each run. Re-rendering "until clean" works once and regresses on the next render. Respell the spoken text so a clean read is the likely one, then re-render at most two or three times, and record the winning spelling in the shared pronunciation file.
 
 ---
 
@@ -1191,15 +1271,12 @@ const OUT = join(APP, 'public/audio/demo/heart')
 const MANIFEST = join(OUT, 'manifest.json')
 const VENV = process.env.TTS_VENV ?? join(homedir(), 'tts/venv')
 const MODEL = 'mlx-community/Kokoro-82M-bf16'
-const VOICE = 'af_heart'
+const VOICE = process.env.TTS_VOICE ?? 'af_heart'  // e.g. hf_alpha for an Indian audience (§7.1)
+const LANG = process.env.TTS_LANG ?? 'a'           // hf_alpha: use 'b'
 
-/** Words Kokoro misreads. The subtitle keeps the real spelling; only the spoken text changes. */
-const SPOKEN = [
-  [/Acmeline/g, 'Acme line'],
-  // [/August's/g, "[August's](/ˈɔɡəsts/)"],  // inline phonemes for stress
-]
-const spoken = (text) => SPOKEN.reduce((t, [from, to]) => t.replace(from, to), text)
-const hashOf = (text) => createHash('sha256').update(`${MODEL}|${VOICE}|${text}`).digest('hex').slice(0, 16)
+// Words Kokoro misreads, respelled. Shared with the audio check (§12.9b).
+const { spoken } = await import(join(APP, 'scripts/spoken.mjs'))
+const hashOf = (text) => createHash('sha256').update(`${MODEL}|${VOICE}|${LANG}|${text}`).digest('hex').slice(0, 16)
 
 const { NARRATION } = await import(join(APP, 'src/demo/script.ts'))
 const force = process.argv.includes('--force')
@@ -1212,7 +1289,7 @@ for (const { id, subtitle } of NARRATION) {
   const hash = hashOf(spoken(subtitle))
   const file = join(OUT, `${id}.mp3`)
   if (!force && existsSync(file) && manifest[id]?.hash === hash) continue
-  execFileSync('mlx_audio.tts.generate', ['--model', MODEL, '--voice', VOICE, '--lang_code', 'a', '--text', spoken(subtitle),
+  execFileSync('mlx_audio.tts.generate', ['--model', MODEL, '--voice', VOICE, '--lang_code', LANG, '--text', spoken(subtitle),
     '--output_path', tmp, '--file_prefix', id, '--join_audio'], { env, stdio: 'ignore' })
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', join(tmp, `${id}.wav`), '-ar', '44100', '-ac', '1', '-b:a', '96k', file])
   const seconds = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' })
@@ -1220,8 +1297,94 @@ for (const { id, subtitle } of NARRATION) {
   console.log(`  ${id}`)
 }
 rmSync(tmp, { recursive: true, force: true })
+// Next: node scripts/check-narration.mjs  (§7.1). Don't ship until it passes.
 const ordered = Object.fromEntries(NARRATION.filter(({ id }) => manifest[id]).map(({ id }) => [id, manifest[id]]))
 writeFileSync(MANIFEST, JSON.stringify(ordered, null, 2) + '\n')
+```
+
+### 12.9b `scripts/check-narration.mjs` (audio check, §7.1)
+Needs the same virtualenv plus `mlx-whisper` (`uv pip install mlx-whisper`). Keep `SPOKEN` in one shared module (here `scripts/spoken.mjs`) so the generator and the checker use the same map.
+```js
+#!/usr/bin/env node
+// node scripts/check-narration.mjs [--only=id1,id2]   Transcribes every clip locally and flags lines that don't come back right.
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const OUT = join(APP, 'public/audio/demo/alpha')          // same folder as the generator
+const VENV = process.env.TTS_VENV ?? join(homedir(), 'tts/venv')
+const WHISPER = 'mlx-community/whisper-small-mlx'
+const REPORT = join(OUT, 'audio-check.json')
+
+/** Lines you've listened to and accepted despite a transcript mismatch, with the reason. */
+const ACCEPTED = {
+  // 'step-12': 'Whisper hears "border row" for "bordereau"; sounds right',
+}
+/** Names that must be heard exactly. Capitalised words and acronyms in subtitles are added automatically. */
+const WATCH = ['Chalo Telangana', 'Hussain Sagar', 'Golconda', 'Charminar', 'TGSRTC']
+/** Same-sound spellings Whisper may write for a name. These count as heard correctly. */
+const HEARD_AS = { 'Hussain Sagar': ['Hussein Sagar', 'Husein Sagar'] }
+const IGNORE = new Set(['I', 'A', 'The', 'Then', 'Now', 'Meet', 'She', 'He', 'They', 'We', 'You'])
+
+// Whisper writes numbers and dates as digits ("26 January", "2026"), so normalise both sides the same way.
+const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+const ORD = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
+const num = (w) => (UNITS.includes(w) ? UNITS.indexOf(w) : ORD.indexOf(w))
+const SMALL = new Set(['the', 'of', 'a', 'an', 'and', 'st', 'nd', 'rd', 'th'])  // dropped or added freely by Whisper
+const norm = (t) => t.toLowerCase().replace(/[-–]/g, ' ')
+  .replace(/twenty twenty (\w+)/g, (m, n) => (num(n) >= 0 ? `20${20 + num(n)}` : m))
+  .replace(/\b(twenty|thirty) (\w+)/g, (m, tens, n) => (num(n) > 0 ? String((tens === 'twenty' ? 20 : 30) + num(n)) : m))
+  .replace(/\b(\d+)(st|nd|rd|th)\b/g, '$1')
+  .replace(/\b[a-z]+\b/g, (w) => (num(w) > 0 ? String(num(w)) : w))
+  .replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
+const words = (t) => norm(t).split(' ').filter((w) => w && !SMALL.has(w))
+
+const { NARRATION } = await import(join(APP, 'src/demo/script.ts'))
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',')
+const manifest = JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8'))
+const env = { ...process.env, PATH: `${VENV}/bin:${process.env.PATH}` }
+const py = `import json,sys,mlx_whisper
+for p in sys.argv[1:]:
+  print(json.dumps({"p":p,"t":mlx_whisper.transcribe(p,path_or_hf_repo="${WHISPER}",language="en")["text"]}))`
+
+const lines = NARRATION.filter(({ id }) => (!only || only.includes(id)) && existsSync(join(OUT, `${id}.mp3`)))
+const out = execFileSync(join(VENV, 'bin/python'), ['-c', py, ...lines.map(({ id }) => join(OUT, `${id}.mp3`))], { env, encoding: 'utf8', maxBuffer: 64 << 20 })
+const heard = Object.fromEntries(out.trim().split('\n').map((l) => JSON.parse(l)).map(({ p, t }) => [p, t]))
+
+const msPerChar = lines.reduce((a, { id }) => a + manifest[id].durationMs / manifest[id].chars, 0) / lines.length
+const report = []
+for (const { id, subtitle } of lines) {
+  // Map same-sound spellings back to the real name before comparing.
+  const transcript = Object.entries(HEARD_AS).reduce((t, [name, alts]) =>
+    alts.reduce((u, alt) => u.replace(new RegExp(alt, 'gi'), name), t), heard[join(OUT, `${id}.mp3`)])
+  const got = new Set(words(transcript))
+  const missing = words(subtitle).filter((w) => !got.has(w))
+  const names = [...new Set([...WATCH.filter((n) => subtitle.includes(n)),
+    ...(subtitle.match(/\b[A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)*|\b[A-Z]{2,}\b/g) ?? []).filter((n) => !IGNORE.has(n))])]
+  const misheard = names.filter((n) => !norm(transcript).includes(norm(n)))
+  const pace = manifest[id].durationMs / manifest[id].chars / msPerChar
+  const ok = (missing.length === 0 && misheard.length === 0) || id in ACCEPTED
+  report.push({ id, ok, subtitle, transcript: transcript.trim(), missing, misheard, pace: +pace.toFixed(2) })
+  if (!ok) console.log(`✗ ${id}\n   said:  ${subtitle}\n   heard: ${transcript.trim()}\n   ${misheard.length ? `names: ${misheard.join(', ')}  ` : ''}${missing.length ? `missing: ${missing.join(' ')}` : ''}`)
+  else if (Math.abs(pace - 1) > 0.25) console.log(`~ ${id} pace ${pace.toFixed(2)}x normal: listen to it`)
+}
+writeFileSync(REPORT, JSON.stringify(report, null, 2) + '\n')
+const bad = report.filter((r) => !r.ok)
+console.log(`\n${report.length - bad.length}/${report.length} lines pass. Fix failures in SPOKEN (respell), re-render, re-run.`)
+process.exit(bad.length ? 1 : 0)
+```
+`scripts/spoken.mjs`, shared by the generator (§12.9a) and the checker:
+```js
+/** Literal respellings for the voice. Subtitles keep the real spelling. */
+export const SPOKEN = [
+  [/Chalo/g, 'Chalow'],
+  [/Hussain Sagar/g, 'Husain Saagar'],
+  // [/August's/g, "[August's](/ˈɔɡəsts/)"],  // inline phonemes only when no respelling works
+]
+export const spoken = (text) => SPOKEN.reduce((t, [from, to]) => t.replace(from, to), text)
 ```
 
 ### 12.10 PWA update policy (pure, unit-testable)
@@ -1496,6 +1659,33 @@ thumbnails for affected chapters, update chapter prepare() if the state flow cha
 for both tours. Don't rename step ids unless the step's meaning changed (ids are audio filenames).
 ```
 
+### Prompt 10 · Publish, track and health-check (run after the tour is built and narrated)
+```
+Publish the showpilot per docs/features/guided-demo-autopilot.md §16. Work through these in order and
+stop at the first failure:
+1. Hosting: its own Worker with static assets on <name>.<our-domain>; use a route (not custom_domain)
+   if the zone is at its custom-domain cap; confirm the name returns 522 before deploying. Noindex on all
+   three layers (X-Robots-Tag header, robots.txt Disallow with the preview-bot allow-list, meta tag on
+   every page including /flow/). A 1200x630 og.png and og:/twitter: tags on every page.
+2. Repo: a new private <project>-showpilot repo (never the product repo); add the standing collaborators
+   with push access; no secrets committed.
+3. Tracker: add the t.js tag with data-sp="<catalog id>" before </body> on the tour page and /flow/.
+   Confirm the embed shim (§16.5) is appended to the engine and the showpilot:step/finish events fire.
+4. Live-URL QA with Playwright at 1440x900 and 390x844 (§16.6): Play starts sound; audio at step 1 and
+   after an arrow-key jump; the tour completes; every highlight sits on its target (look at the
+   screenshots); no console errors; no horizontal scroll at 390 px on the landing page, in the tour and
+   on /flow/; noindex header; tracker tag; og.png 200. Also test Play at 768 and 1280 with a real click.
+5. Voice: Indian audience = the Indian-English voice, otherwise Kokoro af_heart; rendered serially under
+   the shared lock. Run the listen-through pass (transcribe every clip, respell the spoken text only) and
+   the mobile-layout pass for any desktop-console step.
+6. Portal: POST the catalog entry (id, a 1-2 sentence salesperson summary, anonymised client, industry,
+   region, capabilities, length, voice, date, repo, 640 px webp thumb from step 1). Confirm 200 and that the
+   thumb loads. Note the access policy (open under 14 days, email request after) when you hand out the link.
+7. Share only the plain URL, never ?play_demo=true. Add the showpilot to the health monitor's catalog and
+   run it once: Play button found, audio <= 6 s, step 2 <= 30 s, tracker found, console clean.
+Report each check pass/fail with the evidence (URL, screenshot path, status code).
+```
+
 ---
 
 ## 15. Porting Checklist
@@ -1505,6 +1695,7 @@ for both tours. Don't rename step ids unless the step's meaning changed (ids are
 - [ ] **Story:** audience brief, protagonist case and story spine written and sourced; chapters ordered by the audience's priorities; opens with welcome, problem, big picture and cast; every title card is spoken; cold-open test passed (§4.4–4.5, Prompts 2A–2B)
 - [ ] **Script:** steps with ids/chapters/targets/lines; `NARRATION` + `CHAPTER_META`; lines follow §4.3; table read done (Prompt 2C)
 - [ ] **Controller:** async loop + AbortController + `live` ref; seat → route → page settle → target → **narrate first** → scroll → glide → click → await line → dwell (§2.2, §12.5)
+- [ ] **Audio check:** voice chosen for the audience; `check-narration.mjs` passes on every line (transcribed locally, names heard exactly, respellings in `SPOKEN`, subtitles unchanged); one full listen (§7.1, §12.9b)
 - [ ] **Narration chain:** MP3 → speech → timer; synchronous unlock in the click; blocked-autoplay path with "Tap for sound" and gesture consumption; word reveal; preload next
 - [ ] **Overlay:** Spotlight (box-shadow hole, rAF tracking, drop when covered), Cursor (Bézier spring, halo, ripple), SubtitleDock (dockEdge + SETTLE_PAD + hold), progress rail, controls with auto-hide, Splash, EndCard, ChapterOverview, UpNext, SeatCard
 - [ ] **Input:** pause on trusted input only; Space/k, ←/→, Esc; Resume restores seat and page; Next performs the pending click
@@ -1524,6 +1715,106 @@ for both tours. Don't rename step ids unless the step's meaning changed (ids are
 5. Any tap pauses; Resume continues on the same step, seat and page; Esc exits and returns the app to the primary persona.
 6. The subtitle dock never covers the spotlit target or its heading; the cursor never sits on the dock.
 7. (PWA) Works in airplane mode after two launches; an app update never reloads during a running tour.
+
+---
+
+## 16. Publishing and Operating a Showpilot
+
+A showpilot is a static page plus audio, so "done" means something specific: the live URL plays with sound, nobody can index it, and we find out the day it breaks. These rules come from shipping about 50 of them in one week. Each one cost a fix round.
+
+### 16.1 Hosting
+- **One Worker per showpilot** with static assets, on its own host (`<name>.example.app`). One host per client, so a client never sees another client's work.
+- **Routes, not custom domains, when the zone is near its custom-domain cap.** Ours sat at 100. Use `"routes": [{ "pattern": "<name>.example.app/*", "zone_name": "example.app" }]` plus a proxied wildcard DNS record, so a new host needs no DNS change.
+- **Check the name is free first:** `curl -s -o /dev/null -w "%{http_code}" https://<name>.example.app/` must print **522** (wildcard resolves, nothing serves it). Anything else means the name is taken. A new route takes up to 60 s to go live and answers 522 until then; don't "fix" it.
+- **Noindex on three layers**, because each one fails alone: an `X-Robots-Tag: noindex, nofollow` header on every response (Worker plus `_headers`), a `robots.txt` with `Disallow: /` that still allows the link-preview bots (WhatsApp, Slack, LinkedIn, iMessage), and `<meta name="robots" content="noindex,nofollow">` in every HTML page, including `/flow/`.
+- **Link preview:** a 1200×630 `og.png` plus `og:title/description/image(+width/height)` and `twitter:card` tags on the tour page, the landing page and `/flow/`. Verify with `curl`, not by eye.
+- **Repo:** a new private repo named `<project>-showpilot` with the real project name. Never push showpilot code into the product's own repo: it ships with the product's deploys, leaks to people who have product access but shouldn't see the demo, and a deploy from the wrong folder publishes other people's work in progress. Add the standing collaborators with push access (`gh api -X PUT repos/<org>/<repo>/collaborators/<user> -f permission=push`).
+- **Never commit secrets** (photo API keys, ingest tokens). Keep them in the keychain and read them at run time.
+
+### 16.2 The tracker tag and the portal
+- **Tracker.** Before `</body>` on the tour page and on `/flow/`: `<script src="https://<portal>/t.js" data-sp="<catalog id>" defer></script>`. It records opens, plays, completion, step drop-off, time per step and the (truncated) viewer, and it applies the access policy below. It reads the engine's `showpilot:step` / `showpilot:finish` window events (§16.5), or falls back to the dock DOM and `window.__tourStep`. Retrofitting old repos stalls on dirty working trees and repos with no remote, so make the tag part of the kit, not an afterthought.
+- **Portal ingest.** After the live QA passes, `POST /api/ingest/showpilot` with a bearer token from the keychain. The body is a catalog entry:
+  - `id` (stable, anonymised, e.g. `farm-operations-erp`), `title`, `url`, `flow_url`;
+  - `summary`: one or two sentences **written for a salesperson** ("what it shows, who it is for"), not a feature list;
+  - `client`: an anonymised descriptor ("Farm-to-kitchen food business, India"); `brand`; `industry`; `region`; `capabilities`; `length` ("18 steps, about 3.9 min"); `voice`; `date`; `repo`; `partner` (null unless built for one);
+  - `thumbnail_b64` + `thumbnail_type`: a 640 px wide webp cut from the step-1 screenshot.
+  
+  URLs must be https on the company's own host pattern. A git-defined entry with the same id or URL wins and the ingest is acknowledged as "shadowed". Re-ingesting the same id updates it, so re-ingest after every content change. Confirm a 200 and that `/thumbs/<id>.webp` loads.
+- **Access policy** (per showpilot, enforced by the portal): Open, Email request (name, email, company; unlocks at once, logged, alerted), Email code, Approved emails only, Hidden. The default follows the catalog date: **under 14 days Open, 14 days or older Email request.** So a showpilot you hand to a prospect a month later asks them for an email once. Say so when you share the link. The on-site gate is client-side (a deterrent, not security); the portal routes are the enforced part.
+- **Client-safe and partner tags.** Only entries marked client-safe leave the building. A partner sees only showpilots tagged to it; untagged means internal. Partner portals can be reached by path or by `<partner>-portal` subdomain and are re-branded server-side. Entries are pulled into packs (slide collections); a pack can't be shared while any slide in it is not client-safe, and share links expire after 14 days.
+
+### 16.3 Sharing links
+- **Share the plain URL.** Never `?play_demo=true`: the browser blocks audio on auto-start, so the viewer sees a silent tour and decides it is broken. `?play_demo=true` is for our own tests and for in-app launches that already have a user click (§2.1).
+- The viewer must click "Play demo (with sound)". That click unlocks audio. A shared showpilot has **no "Tap for sound" fallback and no silent mode**; §11 lessons 3 and 4 still apply to the engine, but the product rule is: no click, no tour.
+- Give the Play button a real label ("Play demo (with sound)"). A button called "Watch the demo" works for people, but check the monitor's wording list (§16.7).
+- Quote times in the viewer's clock, not yours, when you promise "by tonight".
+
+### 16.4 Voice, rendering and the two passes
+- **Voice by audience.** Indian audiences: the cloned Indian-English voice ("Q", Pocket TTS). Everything else: Kokoro `af_heart` (US) or `bf_emma` (UK). Australian: an AU neural voice. Check that a voice exists for the region before promising it.
+- **Render serially under one shared lock.** Local TTS is heavy and the voice is stochastic, so parallel renders from several agents compete for the machine. Take a lock directory (`/tmp/<fleet>-tts.lock`) before rendering, release it in a `finally`, never steal a lock younger than 30 minutes, and never kill another job's process. A file `flock` blocked other renderers; a directory lock with a stale-age check did not.
+- **Listen-through pass.** Transcribe every clip with the strongest local model, compare to the subtitle word by word, and keep only real pronunciation errors (not "catalog/catalogue"). Respell the **spoken** text only; subtitles stay correct. Re-transcribe to confirm. In the first sweep most tours had one to three errors: acronyms ("AI" heard as "I"; "APIs" as "APs"), brand names, Indian first names (§7.2), and sentence-initial short words (lesson 28). The brand name needs one respelling per voice; record it in a shared pronunciation file so the next build starts with it.
+- **Mobile-layout pass.** A desktop-console step shrunk to 30% at 390 px is unreadable. Re-flow the console at viewport width below 820 px (sidebar to a top strip, one card per row, tables as cards, charts full width, the highlighted panel scrolled to the top at 14 px or more), keep the desktop layout untouched above 900 px, and compare 1440 px screenshots before and after. Phone-mockup steps are fine as they are.
+
+### 16.5 Embedding handshake (parent page ↔ player)
+Embed the **player URL** (the page that calls `Tour.start`, e.g. `/3d/tour/?v=manufacturing`), never a marketing page. Every message carries `ns: "showpilot"`. The engine ends with an additive shim (a few dozen lines, no dependencies); standalone viewers see no change.
+
+| Direction | type | Fields | Meaning |
+|---|---|---|---|
+| player → parent | `ready` | `n` | Player loaded; `n` = step count |
+| player → parent | `step` | `index` (0-based), `n`, `id`, `title` | A step started |
+| player → parent | `finish` | `n` | Tour completed |
+| parent → player | `hello` | | Player replies `ready`; retry until it does, the player may load late |
+| parent → player | `play` / `pause` | | Drive playback |
+| parent → player | `goto` | `index` | Jump to a step, restarting its audio |
+
+- The player accepts only messages whose `source` is `window.parent` and whose origin matches the company's own host pattern. Everything else is ignored.
+- Messages are only posted when `window.parent !== window`. Always, embedded or not, the player also fires window `CustomEvent`s `showpilot:step` and `showpilot:finish` (the tracker listens to these).
+- **Sound still needs one click inside the iframe.** The parent's click cannot unlock the child's audio, so keep the in-frame audio-gate card.
+- Hand-rolled engine? Append the shim after the final `})();` and test with a parent that logs what it receives.
+
+### 16.6 Live-URL QA checklist (run on the live URL, not localhost)
+- [ ] Click Play: **sound starts** (not just a dock).
+- [ ] **Audio at step 1**, and **audio after an arrow-key jump** (→, then ←).
+- [ ] The tour **completes** and the end card shows.
+- [ ] **Highlights sit on their targets** (screenshot every step and look at it).
+- [ ] **No console errors** across the whole run.
+- [ ] **No horizontal scroll at 390 px** on the landing page, during the tour and on `/flow/`.
+- [ ] `curl -sI` shows `X-Robots-Tag: noindex`; `robots.txt` has the allow-list; the meta tag is present.
+- [ ] The **tracker tag** is in the HTML of the tour page and of `/flow/`.
+- [ ] `og.png` returns 200 at 1200×630 and the `og:`/`twitter:` tags are present.
+- [ ] Screenshots saved to `shots/` (step 1 doubles as the portal thumbnail).
+
+### 16.7 The daily health monitor
+A scheduled job (we run it at 05:30 local, concurrency 3, nice 15) loads every catalog entry in headless Chromium at 1280×800 and checks, in order: HTTP 200 within 5 s plus the noindex header; `og.png`; `/flow/`; a Play button; **audio within 6 s of clicking Play**; **step 2 within 30 s**; the tracker tag; no console errors. Lighthouse mobile runs weekly and flags a score under 80. Results are `pass`, `FAIL`, or `recheck` (failed once, passed on retry, or the entry is not live yet). It diffs against the last report and posts only **new** failures to chat.
+
+The first run produced 20 rechecks; 6 were the monitor's own mistakes. Play-button detection rules that came out of it:
+- **Menu buttons rank last.** A top-bar "Tours" or "Play" menu has `aria-haspopup`/`aria-expanded` or sits in `nav`/`header`; it matches the word "play" and sends the monitor into a menu. Score by id (`#playDemo`) first, then "demo/guided/walkthrough/tour" wording, then generic "play/watch", and add a penalty to anything menu-like.
+- **Recognise real wording.** "Watch the demo", "Watch the tour", "Take the tour", "Start the demo", "Guided walkthrough" all count; "Pause", "Replay", "Skip", "Playground" do not.
+- **Hub landing pages need click-through.** Some hosts open on a hub whose first button ("Watch the tour") navigates to the real tour page. Re-rank candidates after each click (up to four rounds) and only fail if none starts audio.
+- **A dead first button is not a failure** if the second one works; try the candidates in rank order.
+- **Some engines have no dock counter.** Don't wait for "2 / 18"; also accept a step event, or two different audio sources, as proof that step 2 started.
+- A real failure the monitor caught that day: the Play button sat under a credit line at 1280 px (§11 lesson 27). It only counts as found if the click is a real one, so don't use a forced click for the final pass.
+
+---
+
+## 17. Narrative and Design Patterns That Worked
+
+Eight kinds of showpilot (~50 tours) settled into a few repeatable shapes. For each: what it is, where it worked (host names are the `sp-*` builds), and when **not** to use it. The shape comes from §4.5; these are the moves inside it.
+
+1. **Hero moment first.** Open on the one scene the audience came to see, then explain the machinery. `sp-catering` opens on the daily kitchen, then jumps to the feast planner (a customer builds a wedding menu from a nine-course template) as the hero; the corporate flows follow. `sp-nutriscan` opens on the scan: one family member at a shop, the camera, the verdict. *Not for* products with no single wow (an ERP back-office): there, a two-sentence problem first works better.
+2. **Two-sided tour: customer, then operator.** Walk the consumer app, then switch to the people who run it. `sp-sufalbangla`: citizen app (sign-in, outlet, basket, pickup slot, QR) → outlet staff (orders, scan at pickup) → admin console (centres, outlets, prices that cascade). `sp-tourapp`: traveller app → the tourism board's command centre fed by the same taps. `sp-nutriscan`: consumer → nutritionist portal → admin. Mark the hand-over with a **seat card** (§5.10) ("Now the outlet staff"), and say who is speaking from the second screen. *Not for* single-user tools; a fake second side adds minutes and nothing else.
+3. **As-is vs to-be swap, and before/after.** Show today's mess in the same frame the fix will occupy, then swap it live. The briefing site for a utility's data team swaps today's as-is view of the asset register for the to-be view, with a narrated "At a glance" that states the problem, the one-off clean-up, and the steady state before any detail. `sp-hai-farm`'s problem step shows phone calls and spreadsheets, and the same frame later shows the prep sheet that replaced them. *Not for* when the "before" is something the client built; call it "today's process", never "the old system".
+4. **Side-by-side views.** Put the two things that explain each other on screen together, so nobody has to remember the first. `sp-hospitality` and the phone-first builds: a phone frame beside the desktop console, with the seat card naming who holds the phone. `sp-tfg` keeps the customer chat and the supervisor's analytics console in one tour, and the same conversation reappears flagged on the console, so the two views tie together. `sp-sufalbangla` near the end: a problem board beside the architecture board, with a **proof strip** under it (tests green, deployed, sources) so the architecture claim is backed by evidence on the same screen. *Not for* narrow phones: stack them below 820 px (§16.4).
+5. **Audience variants by URL parameter, with a voice swap.** One console, two stories. The AI-OS demo (`?v=manufacturing|insurance`) shares the opening, swaps a six-step variant chapter (different data, same screens) and shares the finale; a toggle in the controls swaps the narrator between the Indian voice and an American one **and the names in the script with it** (a second clip folder, `audio/us/<id>.mp3`, built from a names table). Build the variant list in data, not in code, and let the unit test fail when any variant lacks a clip for either voice. *Not for* when the variants differ in more than a chapter: that is two showpilots.
+6. **The 3D walkthrough variant.** For an abstract product, a second tour (`/3d/tour/`) that moves through a spatial scene (a company as a building, agents as staff) rather than screens, built on the same engine and the same shim, so the web deck can embed either. Keep the console tour as the default; the 3D one is the memorable intro. *Not for* concrete operational products, where the screens are the point; and never make 3D the only path (older phones).
+7. **A named-reader briefing.** A tour written for one person, in her words. The briefing for a master-data lead opens "Hi, thanks for sending the four site extracts", quotes her own phrases back (the 50-result "Pump" search), runs her own standard through the data first (what is already 100% right), and ends on the one decision she can say yes to. The audience brief (§4.4) lists words to avoid (blame, commercials, "replaces people") and the single yes. Gate the site and keep costs and commercials off it. *Not for* a reader who will forward it to ten people unedited; use the generic version.
+8. **Finale with three value adds.** End on three things that changed, each with its own animated beat: `sp-catering` ("cutoffs enforce themselves, cost per plate is live, …"), `sp-hai-farm` (one live picture from field to outlet, prep sheets without manual maths, every loss costed), `sp-tfg` (answers in seconds, every answer cites a policy, supervisors see risk early). Three is memorable; five is a list. Speak them, animate them, then stop. *Not for* when the true value is one thing: say it once.
+9. **The `/flow/` all-screens page.** Every screen of the product in one scroll, with a styled back link to the tour. It is the sales follow-up ("here is everything we showed") and the QA artefact: screens that look wrong in `/flow/` look wrong in the tour. Build it from the same screen functions, never a copy. *Not for* tours whose value is the live interaction (a chat); there, link a transcript instead.
+10. **Embedding players in a web deck, with per-slide URLs.** The web deck gives every slide its own URL (`/s/4`), embeds the player URL in an iframe, and listens for `ready/step/finish` to show a live caption and drive `goto` (§16.5). A slide can start at a given step. Keep the iframe one click from sound. *Not for* a printout: provide a still screenshot and a link.
+11. **Style presets for consistency.** Pick one named preset per deck or tour and keep it on every screen: `xlri` (cinematic metaphor), `sufal` (warm, community), `tender` (dense, credentials), `composite` (product UI). The style guide site holds tokens and rules; without one, a fleet of 50 drifts into 50 looks. Photos from a stock library with credits, never emoji icons. *Not for* a client with its own brand: use theirs and say so in the brief.
+12. **Anonymised product names.** A showpilot made from a client's product will be shown to other prospects, so use a neutral product name ("Investment banking deal platform"), no logo, no staff names, and Quantana branding unless the deal says otherwise. Our own products keep their names. The portal `client` field gets a descriptor, not a name, and the host uses the `sp-` prefix. *Not for* when the client has said, in writing, that they may be named (then record who said it and when).
+13. **Illustrative data rules.** Use invented but plausible records: names from the right country, believable amounts, a fixed demo clock (§8). Never copy a real name, email, phone number or amount from a repo's seed data. Keep numbers consistent across steps (the total in step 5 is the sum in step 9). Don't write the word "illustrative" or "mock-up" on the screen; the data being invented is a build rule, not a disclaimer. Never put prices, investors or other clients' tools in anything a client sees.
+14. **Build from real code; Lovable only for visuals.** Read the real front-end and API code, mirror its screens, terms and flows, and use design-tool mockups only for palette and polish. Mockups routinely show features that were never built or flows in the wrong order. Where no real repo exists, say so in the notes and keep the story on what the mockups claim, no further.
 
 ---
 
