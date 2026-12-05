@@ -1,0 +1,37 @@
+# Starter CI for GitHub Actions. Copy to .github/workflows/ci.yml and adjust the commands to your stack.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  build:
+    name: Lint, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4          # remove for npm/yarn projects
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck --if-present || pnpm exec tsc --noEmit
+      - run: pnpm test
+      - run: pnpm build
+# Python projects: replace the build job steps with
+#   - uses: astral-sh/setup-uv@v5
+#   - run: uv sync --frozen && uv run ruff check . && uv run ruff format --check . && uv run pytest

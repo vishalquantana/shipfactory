@@ -1,0 +1,40 @@
+# Starter CI for GitLab. Copy to .gitlab-ci.yml and adjust the commands to your stack.
+stages: [secrets, test, build]
+
+gitleaks:
+  stage: secrets
+  image:
+    name: zricethezav/gitleaks:latest
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - gitleaks git --verbose --redact .
+
+.node:
+  image: node:22
+  cache:
+    key: { files: [pnpm-lock.yaml] }
+    paths: [.pnpm-store]
+  before_script:
+    - corepack enable
+    - pnpm config set store-dir .pnpm-store
+    - pnpm install --frozen-lockfile
+
+lint_test:
+  extends: .node
+  stage: test
+  script:
+    - pnpm lint
+    - pnpm test
+
+build:
+  extends: .node
+  stage: build
+  script:
+    - pnpm build
+  artifacts:
+    paths: [dist/]
+    expire_in: 1 week
+
+# Python: use image python:3.12 and script `pip install uv && uv sync --frozen && uv run ruff check . && uv run pytest`.

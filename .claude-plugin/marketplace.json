@@ -1,0 +1,19 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "shipfactory",
+  "description": "ShipFactory: open-source skills, commands and templates for shipping client-grade work with AI coding agents (design QA, narrated demos, dev standards, secrets, link previews).",
+  "owner": {
+    "name": "Quantana",
+    "url": "https://quantana.com.au"
+  },
+  "plugins": [
+    {
+      "name": "shipfactory",
+      "source": "./",
+      "description": "Skills: shipshape, showpilot-playbook, svg-story, screen-comp, og-meta-image, pexels-photos, dev-standards, secrets. Commands: /showpilot, /showpilot-check, /mr-ready, /preview. Agent: code-reviewer.",
+      "version": "1.0.0",
+      "category": "development",
+      "tags": ["design", "demos", "code-review", "standards", "security"]
+    }
+  ]
+}

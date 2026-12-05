@@ -1,0 +1,9 @@
+# Copy to .github/CODEOWNERS (GitHub) or CODEOWNERS / .gitlab/CODEOWNERS (GitLab).
+# The last matching pattern wins. Owners are requested for review automatically;
+# make it required with branch protection ("Require review from Code Owners") or GitLab's "Code owner approval".
+
+*                       @your-org/leads
+/infra/                 @your-org/devops
+/.github/ /.gitlab-ci.yml  @your-org/devops
+/src/payments/          @your-org/leads @alice
+*.md                    @your-org/docs
