@@ -1,0 +1,1 @@
+# One Perl regex per line, matched against "file:line: text". Each entry needs a reason in the PR that adds it.

@@ -23,13 +23,40 @@ These specs are extracted from real, shipped products. No theory — just battle
 
 Each spec includes a **Porting Checklist** at the bottom — a step-by-step list of everything you need to implement.
 
-## Skills
+## Skills (Claude Code plugin)
 
-Drop-in skills for AI coding agents (Claude Code, Codex, Cursor and others that support `SKILL.md`).
+Drop-in skills, commands and an agent for AI coding agents. ShipFactory is a **Claude Code plugin marketplace**, so you can install everything at once:
+
+```bash
+claude plugin marketplace add vishalquantana/shipfactory
+claude plugin install shipfactory@shipfactory
+```
+
+Or inside a session: `/plugin marketplace add vishalquantana/shipfactory`, then `/plugin install shipfactory@shipfactory`. On Claude Code 2.1.275 or later, one step also works: `/plugin install shipfactory --marketplace vishalquantana/shipfactory`.
+- **Desktop app (Code tab) and VS Code / Cursor:** these share settings with the CLI. You can also use **+ → Add plugins** (desktop) or `/plugins` → **Marketplaces** (VS Code).
+- **Updates:** turn on auto-update under `/plugin` → **Marketplaces** → shipfactory.
+- **Other agents** (Codex, Cursor rules and others that read `SKILL.md`): copy a folder from [`skills/`](./skills) into your agent's skills directory.
 
 | Skill | What it is |
 |---|---|
 | [Shipshape](./skills/shipshape) | One design skill for pages, product UI, dashboards, charts, decks and briefs: a short plan-build-look process, 22 core rules, surface-by-surface boldness, client-safe output rules, a catalogue of generated-design tells and a 20-point QA checklist. Distilled from a dozen leading design skills (credited) plus Quantana's own practice. |
+| [Showpilot Playbook](./skills/showpilot-playbook) | Narrated, self-driving product demos: build recipe, voices per audience (free, local), the never-silent sound rule, arrow keys, speed control, highlights, client-safe branding, hosting and an embed protocol. Ships `tourkeys.js`, `audiogate.js` and `embed-shim.js`. The engine spec is [Guided Demo Autopilot](./features/guided-demo-autopilot.md). |
+| [SVG Story](./skills/svg-story) | A 3-scene animated SVG "story" (no JS, 12 s loop, under 9 KB) for every card, idea or step, with a reference file and a screenshot self-check. |
+| [Screen Comp](./skills/screen-comp) | Put UI screenshots onto devices in photos so they look real: design photo-legible screens, then composite with OpenCV (fingers stay in front of the glass). |
+| [OG Meta Image](./skills/og-meta-image) | Link previews that work: og/twitter tags, a 1200×630 image per key page, and noindex on 3 layers with the preview bots still allowed. |
+| [Pexels Photos](./skills/pexels-photos) | Stock photos via the Pexels API, with your key kept in the Keychain and the photographer credited. |
+| [Dev Standards](./skills/dev-standards) | v1 defaults for agency teams: branches, Conventional Commits, small MRs, the MR description, tests, security basics, accessibility and performance budgets, deploy rules, stack notes. |
+| [Secrets](./skills/secrets) | Where secrets live (password manager, Keychain, CI secrets, Worker secrets), how to read them, least-privilege tokens and a leaked-key rotation runbook. |
+
+| Command / agent | What it does |
+|---|---|
+| `/shipfactory:showpilot [name]` | Guided build of a narrated demo, step by step. |
+| `/shipfactory:showpilot-check <url>` | QA of a live demo: a screenshot of every step, highlights, sound and keys, branding, noindex + preview bots, OG image, pronunciation, no pricing. Returns a PASS/FAIL table. |
+| `/shipfactory:mr-ready [base]` | Runs lint, tests and the build, checks the diff against dev-standards, and drafts the MR/PR description. It never pushes without asking. |
+| `/shipfactory:preview [folder]` | A live-reloading local preview of the site in your browser (no dependencies). |
+| Agent `shipfactory:code-reviewer` | A read-only review of the current diff; findings are ranked, with file:line. |
+
+[`templates/`](./templates) holds MR/PR templates, starter CI (GitHub Actions and GitLab, with a gitleaks secret scan) and a CODEOWNERS example.
 
 ## Feature Specs
 
@@ -108,7 +135,7 @@ Every feature spec follows a consistent format:
 
 ## Contributing
 
-Have a feature you've shipped and want to share? PRs are welcome.
+Have a feature you've shipped, or a skill that works? PRs are welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 1. Add your spec to `/features` as a `.md` file
 2. Follow the structure above (adapt sections as needed — not every feature needs all of them)

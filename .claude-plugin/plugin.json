@@ -1,0 +1,13 @@
+{
+  "name": "shipfactory",
+  "version": "1.0.0",
+  "description": "Open-source skills, commands and templates for shipping client-grade work with AI coding agents: design QA (shipshape), narrated demos (showpilot), animated SVG stories, screens in photos, link previews, stock photos, dev standards, secrets, /mr-ready and a code-reviewer agent.",
+  "author": {
+    "name": "Quantana",
+    "url": "https://quantana.com.au"
+  },
+  "homepage": "https://github.com/vishalquantana/shipfactory",
+  "repository": "https://github.com/vishalquantana/shipfactory",
+  "license": "MIT",
+  "keywords": ["design", "demos", "showpilot", "code-review", "dev-standards", "secrets", "skills"]
+}
