@@ -19,7 +19,7 @@ Everything needed to rebuild it is here: the UX, the architecture, every algorit
 | **Self-driving tour** | An ordered script of steps; each step navigates, finds a real element, scrolls it into comfortable view, glides the cursor there, optionally clicks, and narrates one line |
 | **Spotlight** | Everything except the target dims; a soft ring springs from target to target and follows it through layout shifts |
 | **Cursor** | A large branded pointer with a breathing halo moves on a curved, spring-eased path; a press plus a double-ring ripple on click |
-| **Narration** | Pre-rendered MP3 per line (Kokoro `af_heart` by default, §7) → browser speech synthesis → silent timer. Subtitles reveal word by word in sync |
+| **Narration** | Pre-rendered MP3 per line, voice chosen by region (Kokoro `af_heart` by default, Edge voices for India, Australia and the Gulf, §7.3) → browser speech synthesis → silent timer. Subtitles reveal word by word in sync |
 | **Subtitle dock** | Frosted-glass bar, at most 2 lines (3 on a phone), bottom of the screen; jumps to the top only if it would cover the target |
 | **Controls** | Play/pause, previous/next step, chapter overview, voice menu (voice, subtitles-only, replay line), speed 1× / 1.25×, seat (persona) switch, exit. Auto-hide after 2 s idle |
 | **Interruptible** | Any real tap or keypress pauses. Resume returns to the same seat, page and step. Esc exits |
@@ -479,14 +479,14 @@ Rules:
 | Iyer | `Eye-yer` | Rao | `Raow` |
 | Maya | `Maa-ya` | Kaviya | `Kaa-vi-ya` |
 
-- **Pocket TTS (voice Q) and Kokoro need the same table,** but roll-to-roll variance differs: Pocket is stochastic, so re-roll a clip that sounds off rather than changing the respelling first; Kokoro is deterministic, so change the respelling.
+- **Pocket TTS (an optional custom clone, voice Q), Edge and Kokoro all need the same table,** but roll-to-roll variance differs: Pocket is stochastic, so re-roll a clip that sounds off rather than changing the respelling first; Kokoro is deterministic, so change the respelling.
 - **Try the respelling in the real sentence** (§7.1): a name at the start of a sentence often needs a different form from the same name mid-sentence.
 - **Honorifics and place names follow the same rule:** `Amma` → `Um-ma`, `Hyderabad` → `Hy-der-a-baad`, `Bengaluru` → `Ben-ga-loo-roo`.
 - **Record the choice:** keep the table in the repo (`SPOKEN` map or `pronunciation.md`) so a re-render a month later doesn't regress, and note any name you decided to leave as written in `ACCEPTED` with the reason.
 
 **What Whisper can't tell you:** a correct transcript doesn't mean the right accent or stress. Whisper often corrects a mispronounced but well-known name back to its usual spelling. For names that matter, also check that the clip isn't unusually long or short for its word count (more than about 25% off the voice's normal pace), and listen to those lines yourself.
 
-**Pick the voice for the audience before you tune the words.** A respelling that fixes one voice can break another, so choose the voice first, then run the loop. Kokoro has regional voices. For an Indian audience use `hf_alpha` (Indian female) with `--lang_code b`. In a Nov 2026 test, its Hindi mode (`h`) truncated long English lines and switched language mid-sentence. Re-check this with your own script before you rely on it. Store the voice and language in the generator, and include both in the cache hash.
+**Pick the voice for the audience before you tune the words.** A respelling that fixes one voice can break another, so choose the voice first (§7.3), then run the loop. The default for an Indian audience is Edge `en-IN-NeerjaNeural`. If you need a local voice instead, Kokoro's `hf_alpha` (Indian female) works with `--lang_code b`. In a Nov 2026 test, its Hindi mode (`h`) truncated long English lines and switched language mid-sentence. Re-check this with your own script before you rely on it. Store the voice and language in the generator, and include both in the cache hash.
 
 **Real example** (Chalo Telangana tour, `hf_alpha`):
 
@@ -496,6 +496,41 @@ Rules:
 | the crowd building at Hussain Sagar | the crowd building at **Hassan** Sagar | the crowd building at **Husain Saagar** |
 
 The check script is §12.9b. Run it after every render, and before you ship.
+
+### 7.3 Choosing the voice by region
+
+Match the narrator to where the audience is. A local accent makes a demo feel built for them, and a wrong one is the first thing a client notices. These are the defaults (Dec 2026). Anyone asking for a showpilot can still name a different voice for that one job.
+
+| Region | Default voice | Engine | Alternatives auditioned |
+|---|---|---|---|
+| Caribbean (e.g. Jamaica) and USA | **Heart** (`af_heart`, American female) | Kokoro, local | Edge `en-US-AriaNeural` |
+| India | **Neerja** (`en-IN-NeerjaNeural`, Indian female) | Edge, online | Edge `en-IN-PrabhatNeural` (male); Kokoro `hf_alpha` (female), `hm_omega` (male) |
+| Australia | **Natasha** (`en-AU-NatashaNeural`, Australian female) | Edge, online | Edge `en-AU-WilliamNeural` (male); British voices below |
+| UAE and the Gulf | **Sonia** (`en-GB-SoniaNeural`, British female) | Edge, online | Edge Arabic voices reading English: `ar-AE-FatimaNeural`, `ar-AE-HamdanNeural`, `ar-SA-ZariyahNeural`, `ar-EG-SalmaNeural` |
+| Anywhere else | Heart | Kokoro, local | |
+
+There is no English voice with a Gulf Arabic accent. The Arabic Edge voices can read English text and give an Arabic-accented English, but check every line with the audio check (§7.1): they can stumble on English words. British English is the safe, familiar default for Gulf clients.
+
+**Decide the region from the deal, not the brand.** Use what you already know about the opportunity: its country, the client's city, the currency in the brief (INR, AUD, AED, JMD), or a state or emirate name. Only switch away from the default when that signal is clear. An explicit request ("use an Indian accent") always wins.
+
+**How each engine generates audio:**
+
+- **Kokoro** (default for Heart). Kokoro-82M is an open-weight model (Apache 2.0) that runs on your own machine: no key, no per-line cost, nothing leaves the machine, and the same text always gives the same audio. Generate with `kokoro-onnx` on a server or `mlx-audio` on an Apple Silicon Mac (§12.9a):
+  ```bash
+  python -m mlx_audio.tts.generate --model prince-canuma/Kokoro-82M --voice af_heart --lang_code a --text "Good morning." --file_prefix line01
+  ```
+  Use `--lang_code a` for American voices (`af_*`, `am_*`), `b` for British (`bf_*`, `bm_*`) and, for the Indian voices `hf_alpha` and `hm_omega`, `b` as well (see §7.2).
+- **Edge** (Neerja, Natasha, Sonia and the Arabic voices). These are Microsoft's neural voices, the ones behind "Read aloud" in the Edge browser. The open-source `edge-tts` Python package calls that same online service. It needs no account or API key and costs nothing, but it needs internet, the script text is sent to Microsoft, and it isn't an official, supported API, so it can be rate-limited or change without notice. Keep Kokoro as the fallback.
+  ```bash
+  pip install edge-tts
+  edge-tts --list-voices | grep -E "en-IN|en-AU|en-GB|ar-AE"
+  edge-tts --voice en-IN-NeerjaNeural --text "Good morning." --write-media line01.mp3
+  ```
+  Edge returns MP3 directly. Put the voice id in the cache hash just like Kokoro's, and keep audio files for different voices in separate folders (`public/audio/demo/<voice>/`).
+
+**Audition before you commit.** Render the same two-sentence line from your real script in each candidate voice, put the clips on one page with a play button each, and let the person who owns the client relationship pick. It takes ten minutes and avoids re-recording a whole tour.
+
+**Engine gotcha:** if your generator writes to a temp file and then renames it into place, use a copy-and-delete move (`shutil.move`), not `os.replace`. On servers where `/tmp` is a separate filesystem, the rename fails with "Invalid cross-device link" and every line silently has no audio.
 
 ---
 
